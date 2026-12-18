@@ -1,3 +1,5 @@
+import {SLOT_INTERVAL_MINUTES as slotDurationMinutes} from '../../booking/lib/bookingConstants';
+import {lastAvailableIndex} from '../lib/meeting';
 import {useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import type {ScheduleRoomVm, ScheduleViewModel} from '../lib/scheduleViewModel';
@@ -14,8 +16,6 @@ interface Props {
 interface RoomRow {
   roomId: string;
   roomName: string;
-  capacity: number;
-  floor: number;
   cells: Array<ScheduleRoomVm | null>;
 }
 
@@ -24,13 +24,6 @@ const ScheduleListMobile = ({model, selectedRange, onSelectionCommit, onSelectio
   const [draft, setDraft] = useState<{roomId: string; slotIndex: number} | null>(null);
 
   const times = useMemo(() => model.slots.map((slot) => slot.time), [model.slots]);
-
-  const slotDurationMinutes = useMemo(() => {
-    if (times.length < 2) {
-      return 30;
-    }
-    return Math.max(30, timeToMinutes(times[1]) - timeToMinutes(times[0]));
-  }, [times]);
 
   const rows = useMemo(() => {
     const timeIndexes = new Map<string, number>();
@@ -50,8 +43,6 @@ const ScheduleListMobile = ({model, selectedRange, onSelectionCommit, onSelectio
           byRoom.set(room.roomId, {
             roomId: room.roomId,
             roomName: room.roomName,
-            capacity: room.capacity,
-            floor: room.floor,
             cells: Array.from({length: times.length}, () => null),
           });
         }
@@ -76,14 +67,7 @@ const ScheduleListMobile = ({model, selectedRange, onSelectionCommit, onSelectio
       return null;
     }
 
-    const direction = targetIndex >= anchorIndex ? 1 : -1;
-    let clampedTarget = anchorIndex;
-    for (let index = anchorIndex; direction > 0 ? index <= targetIndex : index >= targetIndex; index += direction) {
-      if (!isAvailableCell(index)) {
-        break;
-      }
-      clampedTarget = index;
-    }
+    const clampedTarget = lastAvailableIndex(times, anchorIndex, targetIndex, isAvailableCell);
 
     const startIndex = Math.min(anchorIndex, clampedTarget);
     const endIndex = Math.max(anchorIndex, clampedTarget);
@@ -119,9 +103,6 @@ const ScheduleListMobile = ({model, selectedRange, onSelectionCommit, onSelectio
 
   return (
     <div className="space-y-3">
-      <p className="m-0 text-xs text-muted-foreground">
-        {t('schedule.mobile.selectRangeHint')}
-      </p>
       {draft && (
         <p className="m-0 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-xs text-primary">
           {t('schedule.mobile.rangeStartSelectedHint')}
@@ -129,35 +110,19 @@ const ScheduleListMobile = ({model, selectedRange, onSelectionCommit, onSelectio
       )}
 
       {rows.map((row) => (
-        <article key={row.roomId} className="rounded-2xl border border-white/16 bg-card/62 p-3 shadow-soft">
-          <div className="mb-2">
-            <p className="m-0 text-sm font-semibold text-foreground">{row.roomName}</p>
-            <p className="m-0 text-xs text-muted-foreground">{t('schedule.roomMeta', {capacity: row.capacity, floor: row.floor})}</p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+        <article key={row.roomId} aria-label={row.roomName}>
+          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
             {row.cells.map((cell, index) => {
               const isPast = Boolean(cell?.isPast);
               const isAvailable = Boolean(cell && cell.isAvailable && !cell.isPast);
               const isDraft = draft?.roomId === row.roomId && draft.slotIndex === index;
               const selected = isCellSelected(row.roomId, index);
-              const selectedPrev = isCellSelected(row.roomId, index - 1);
-              const selectedNext = isCellSelected(row.roomId, index + 1);
-              const selectedShapeClass = selected
-                ? selectedPrev && selectedNext
-                  ? 'rounded-none border-x-0'
-                  : selectedPrev
-                    ? 'rounded-l-none'
-                    : selectedNext
-                      ? 'rounded-r-none'
-                      : ''
-                : '';
-
               return (
                 <button
                   key={`${row.roomId}-${times[index]}`}
                   type="button"
                   disabled={!isAvailable}
+                  aria-pressed={selected}
                   onClick={(event) => {
                     if (!isAvailable) {
                       return;
@@ -178,9 +143,9 @@ const ScheduleListMobile = ({model, selectedRange, onSelectionCommit, onSelectio
                     onSelectionCommit(range, event.currentTarget.getBoundingClientRect());
                     setDraft(null);
                   }}
-                  className={`rounded-lg border px-2 py-2 text-left transition ${selectedShapeClass} ${
+                  className={`rounded-lg border px-2 py-2 text-left transition ${
                     selected
-                      ? 'border-primary bg-primary/30 text-primary-foreground shadow-[0_10px_18px_-14px_hsl(var(--primary)/0.9)]'
+                      ? 'border-primary bg-primary/30 text-foreground shadow-[0_10px_18px_-14px_hsl(var(--primary)/0.9)]'
                       : isDraft
                         ? 'border-primary/60 bg-primary/20 text-foreground'
                         : isPast
@@ -193,7 +158,7 @@ const ScheduleListMobile = ({model, selectedRange, onSelectionCommit, onSelectio
                 >
                   <p className="m-0 text-[11px] font-semibold">{times[index]}</p>
                   <p className="m-0 text-[10px] text-muted-foreground">
-                    {isPast ? t('schedule.status.past') : isAvailable ? t('schedule.status.free') : t('schedule.status.busy')}
+                    {selected ? t('schedule.status.selection') : isPast ? t('schedule.status.past') : isAvailable ? t('schedule.status.free') : t('schedule.status.busy')}
                   </p>
                 </button>
               );

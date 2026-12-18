@@ -1,3 +1,4 @@
+import type {DirectSelectionRange} from '../features/schedule/hooks/useDirectBookingSelection';
 import {create} from 'zustand';
 
 export type HubViewMode = 'global' | 'room_detail' | 'my_bookings' | 'admin' | 'profile';
@@ -12,7 +13,8 @@ interface HubState {
   cameraPose: CameraPose;
   setSelectedDateKey: (dateKey: string) => void;
   setCameraPose: (pose: CameraPose) => void;
-  enterRoom: (roomId: string) => void;
+  suggestion: DirectSelectionRange | null;
+  enterRoom: (roomId: string, suggestion?: DirectSelectionRange | null) => void;
   exitRoom: () => void;
   openBookings: () => void;
   closeBookings: () => void;
@@ -55,14 +57,18 @@ export const useHubStore = create<HubState>((set) => ({
   depthLevel: 0,
   selectedDateKey: '',
   cameraPose: 'global',
-  setSelectedDateKey: (selectedDateKey) => set({selectedDateKey}),
+  suggestion: null,
+  setSelectedDateKey: (selectedDateKey) => set({selectedDateKey, suggestion: null}),
   setCameraPose: (cameraPose) => set({cameraPose}),
-  enterRoom: (roomId) => set({viewMode: 'room_detail', activeRoomId: roomId, depthLevel: 1, cameraPose: 'room'}),
+  enterRoom: (roomId, suggestion = null) => set({suggestion, viewMode: 'room_detail', activeRoomId: roomId, depthLevel: 1, cameraPose: 'room'}),
   exitRoom: () => set({viewMode: 'global', activeRoomId: null, depthLevel: 0, cameraPose: 'global'}),
   openBookings: () => set({viewMode: 'my_bookings', depthLevel: 2, cameraPose: 'bookings'}),
   closeBookings: () => set({viewMode: 'global', activeRoomId: null, depthLevel: 0, cameraPose: 'global'}),
   enterAdmin: () => set({viewMode: 'admin', activeRoomId: null, depthLevel: 3, cameraPose: 'admin'}),
   leaveAdmin: () => set({viewMode: 'global', activeRoomId: null, depthLevel: 0, cameraPose: 'global'}),
   resetToGlobal: () => set({viewMode: 'global', activeRoomId: null, depthLevel: 0, cameraPose: 'global'}),
-  syncFromRoute: (pathname, params) => set(routeToState(pathname, params)),
+  syncFromRoute: (pathname, params) => set((state) => {
+    const route = routeToState(pathname, params);
+    return {...route, suggestion: route.activeRoomId === state.suggestion?.roomId ? state.suggestion : null};
+  }),
 }));

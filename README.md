@@ -10,6 +10,8 @@
 
 **RoomFlow** is a modern web application for convenient booking of meeting rooms in the office. It provides an interactive visual schedule, an advanced admin panel, and integrations for conflict protection (including public holidays).
 
+[Подбор времени, календарь и запуск приложения](docs/booking.md)
+
 ## Key Features
 * **Interactive Schedule:** Visual representation of room occupancy (Drag-to-select for time selection), protection against overlaps and booking limit checks.
 * **Admin Panel (RBAC):** Management of meeting rooms (CRUD), user moderation (role assignment), management of all bookings in the system.

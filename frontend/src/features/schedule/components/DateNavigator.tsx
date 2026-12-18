@@ -87,6 +87,7 @@ const DateNavigator = ({selectedDate, onSelect}: Props) => {
     <div className="relative flex w-full flex-col sm:w-auto sm:items-end" ref={containerRef}>
       <style>{`
         .rf-day-picker { --rdp-cell-size: 42px; margin: 0; }
+        .rf-day-picker { --rdp-day-width: min(42px,calc((100vw - 88px)/7)); --rdp-day_button-width: var(--rdp-day-width); }
         .rf-day-picker .rdp-day_button { border-radius: 50% !important; transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
         .rf-day-picker .rdp-selected .rdp-day_button { background-color: hsl(var(--primary)) !important; color: hsl(var(--primary-foreground)) !important; }
       `}</style>
@@ -142,7 +143,7 @@ const DateNavigator = ({selectedDate, onSelect}: Props) => {
 
         <motion.div
           layout
-          className="no-scrollbar flex flex-1 scroll-smooth items-center gap-1 overflow-x-auto pr-1 sm:flex-none"
+          className="no-scrollbar flex min-w-0 flex-1 snap-x snap-mandatory scroll-smooth items-center gap-1 overflow-x-auto sm:flex-none sm:pr-1"
           transition={motionTokens.card}
         >
           {quickDates.map((date) => {
@@ -158,9 +159,11 @@ const DateNavigator = ({selectedDate, onSelect}: Props) => {
                   if (isHolidayUnavailable(date)) return;
                   onSelect(date);
                 }}
+                aria-pressed={active}
+                aria-label={date.toLocaleDateString(locale, {weekday: 'long', day: 'numeric', month: 'long'})}
                 disabled={holiday}
                 className={cn(
-                  'relative flex h-[50px] w-[46px] shrink-0 flex-col items-center justify-center rounded-[1.15rem]',
+                  'relative flex h-[50px] w-[calc((100%-16px)/5)] shrink-0 snap-start flex-col items-center justify-center rounded-[1.15rem] sm:w-[46px]',
                   active ? 'text-primary-foreground' : 'text-muted-foreground',
                   holiday ? 'opacity-60' : ''
                 )}

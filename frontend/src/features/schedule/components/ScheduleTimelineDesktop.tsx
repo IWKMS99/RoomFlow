@@ -1,3 +1,5 @@
+import {SLOT_INTERVAL_MINUTES as slotDurationMinutes} from '../../booking/lib/bookingConstants';
+import {lastAvailableIndex} from '../lib/meeting';
 import {useMemo} from 'react';
 import type React from 'react';
 import {useDrag} from '@use-gesture/react';
@@ -33,13 +35,6 @@ const ScheduleTimelineDesktop = ({
   const {t} = useTranslation();
   const reducedMotion = useReducedMotion();
   const times = useMemo(() => model.slots.map((slot) => slot.time), [model.slots]);
-
-  const slotDurationMinutes = useMemo(() => {
-    if (times.length < 2) {
-      return 30;
-    }
-    return Math.max(30, timeToMinutes(times[1]) - timeToMinutes(times[0]));
-  }, [times]);
 
   const rows = useMemo(() => {
     const timeIndexes = new Map<string, number>();
@@ -101,14 +96,7 @@ const ScheduleTimelineDesktop = ({
       return null;
     }
 
-    const direction = targetIndex >= anchorIndex ? 1 : -1;
-    let clampedTarget = anchorIndex;
-    for (let index = anchorIndex; direction > 0 ? index <= targetIndex : index >= targetIndex; index += direction) {
-      if (!isAvailableCell(index)) {
-        break;
-      }
-      clampedTarget = index;
-    }
+    const clampedTarget = lastAvailableIndex(times, anchorIndex, targetIndex, isAvailableCell);
 
     const startIndex = Math.min(anchorIndex, clampedTarget);
     const endIndex = Math.max(anchorIndex, clampedTarget);
@@ -125,7 +113,7 @@ const ScheduleTimelineDesktop = ({
   };
 
   const selection = useDirectBookingSelection({resolveRange});
-  const liveRange = selection.state.range ?? selectedRange;
+  const liveRange = selection.state.status === 'dragging' ? selection.state.range : selectedRange;
 
   const toRangeIndexes = (range: DirectSelectionRange | null) => {
     if (!range) {
@@ -333,6 +321,7 @@ const ScheduleTimelineDesktop = ({
                           type="button"
                           data-room-id={row.roomId}
                           data-slot-index={index}
+                          aria-pressed={inActiveRange}
                           data-cursor={isAvailable ? 'drag' : 'locked'}
                           data-cursor-text={isAvailable ? t('cursor.drag') : undefined}
                           {...bind(row.roomId, index)}

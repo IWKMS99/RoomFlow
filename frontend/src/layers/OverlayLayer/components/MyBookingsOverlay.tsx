@@ -1,3 +1,5 @@
+import {CalendarPlus} from 'lucide-react';
+import {downloadMeeting} from '../../../features/booking/lib/calendar';
 import {useMemo, useState} from 'react';
 import {motion, useReducedMotion} from 'framer-motion';
 import {useNavigate} from '@tanstack/react-router';
@@ -46,6 +48,7 @@ const MyBookingsOverlay = () => {
   const bookingsQuery = useMyBookingsQuery(isAuthenticated);
   const cancelMutation = useCancelBookingMutation(selectedDateKey);
   const [activeTab, setActiveTab] = useState<BookingTab>('active');
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   const nowTs = Date.now();
   const bookings = useMemo(() => bookingsQuery.data ?? [], [bookingsQuery.data]);
 
@@ -81,6 +84,7 @@ const MyBookingsOverlay = () => {
   const handleCancel = async (bookingId: string) => {
     try {
       await cancelMutation.mutateAsync(bookingId);
+      setConfirmId(null);
       toast.success(t('myBookings.toast.cancelSuccess'));
     } catch (error: unknown) {
       toast.error(getApiErrorMessage(error, t('myBookings.toast.cancelError')));
@@ -194,17 +198,27 @@ const MyBookingsOverlay = () => {
                           {new Date(booking.endTime).toLocaleTimeString(locale, {hour: '2-digit', minute: '2-digit'})}
                         </p>
 
-                        {canCancel && (
-                          <MagneticButton
-                            onClick={() => void handleCancel(booking.id)}
-                            disabled={cancelMutation.isPending}
-                            data-cursor={cancelMutation.isPending ? 'locked' : 'danger'}
-                            data-cursor-text={cancelMutation.isPending ? undefined : t('cursor.cancel')}
-                            className="mt-3 rounded-lg border border-danger/45 bg-danger/20 px-3 py-1.5 text-xs font-semibold text-danger"
-                          >
-                            {cancelMutation.isPending ? t('myBookings.cancelPending') : t('myBookings.cancel')}
-                          </MagneticButton>
-                        )}
+                        {canCancel && <div className="mt-3 flex flex-wrap items-center gap-2">
+                          {confirmId === booking.id ? <>
+                            <span className="w-full text-sm text-foreground">{t('meeting.askCancel')}</span>
+                            <button type="button" className="rounded-xl border border-white/15 px-3 py-2 text-sm font-medium"
+                              onClick={() => setConfirmId(null)}>{t('meeting.keep')}</button>
+                            <MagneticButton
+                              onClick={() => void handleCancel(booking.id)}
+                              disabled={cancelMutation.isPending}
+                              data-cursor="danger"
+                              className="rounded-xl border border-danger/45 bg-danger/20 px-3 py-2 text-sm font-semibold text-danger">
+                              {t('meeting.confirmCancel')}
+                            </MagneticButton>
+                          </> : <>
+                            <MagneticButton onClick={() => downloadMeeting(booking)}
+                              className="inline-flex items-center gap-2 rounded-xl border border-primary/25 bg-primary/10 px-3 py-2 text-sm font-semibold text-primary">
+                              <CalendarPlus size={16} /> {t('meeting.export')}
+                            </MagneticButton>
+                            <button type="button" className="rounded-xl px-3 py-2 text-sm text-muted-foreground hover:bg-danger/10 hover:text-danger"
+                              onClick={() => setConfirmId(booking.id)}>{t('myBookings.cancel')}</button>
+                          </>}
+                        </div>}
                       </motion.article>
                     );
                   })}

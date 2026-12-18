@@ -47,6 +47,8 @@ const mockAuthMe = async (page: Page, roles: string[], email = 'user@roomflow.lo
 };
 
 test.beforeEach(async ({page}) => {
+  await page.route('**/api/v1/my-bookings', route => route.fulfill({json: []}));
+
   await page.route('**/api/v1/holidays**', async (route) => {
     await route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify([])});
   });

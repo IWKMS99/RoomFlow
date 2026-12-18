@@ -3,7 +3,7 @@ import {useTranslation} from 'react-i18next';
 import type {ScheduleView} from '../../../types/booking';
 import {buildRange, getAvailableSlotsForRoom, getDaySlots, sortSlots, timeToMinutes} from '../lib/timeSlots';
 import {validateSlotRange} from '../lib/validateSlotRange';
-import {MAX_BOOKING_HOURS, WORKING_DAY_END} from '../lib/bookingConstants';
+import {MAX_BOOKING_HOURS, SLOT_INTERVAL_MINUTES, WORKING_DAY_END} from '../lib/bookingConstants';
 
 interface BookingAvailabilityOptions {
   schedule: ScheduleView | null;
@@ -70,7 +70,7 @@ export const useBookingAvailability = ({
       return t('booking.disable.outOfSchedule');
     }
 
-    const workEndStart = timeToMinutes(workingDayEnd) - 60;
+    const workEndStart = timeToMinutes(workingDayEnd) - SLOT_INTERVAL_MINUTES;
     if (timeToMinutes(time) > workEndStart) {
       return t('booking.disable.outOfWorkingDay');
     }

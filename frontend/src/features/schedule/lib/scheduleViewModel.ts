@@ -1,4 +1,7 @@
-import type {RoomInSchedule, ScheduleView} from '../../../types/booking';
+import {SLOT_INTERVAL_MINUTES} from '../../booking/lib/bookingConstants';
+import {timeToMinutes, minutesToTime} from '../../booking/lib/timeSlots';
+import {formatDateForApi} from '../../../lib/datetime/dateKey';
+import type {BookingResponse, RoomInSchedule, ScheduleView} from '../../../types/booking';
 
 export interface ScheduleRoomVm {
   roomId: string;
@@ -25,12 +28,8 @@ export interface ScheduleViewModel {
 
 const normalizeTime = (value: string) => value.slice(0, 5);
 
-const buildLabel = (time: string) => {
-  const [hours, minutes] = normalizeTime(time).split(':').map(Number);
-  const nextHours = String(hours + 1).padStart(2, '0');
-  const nextMinutes = String(minutes).padStart(2, '0');
-  return `${normalizeTime(time)} - ${nextHours}:${nextMinutes}`;
-};
+const buildLabel = (time: string) =>
+  normalizeTime(time) + ' - ' + minutesToTime(timeToMinutes(time) + SLOT_INTERVAL_MINUTES);
 
 const mapRoom = (room: RoomInSchedule): ScheduleRoomVm => ({
   roomId: room.roomId,
@@ -49,13 +48,18 @@ const isSameDay = (left: Date, right: Date) =>
 
 export const createScheduleViewModel = (
   schedule: ScheduleView | null,
-  selectedDate: Date
+  selectedDate: Date,
+  personal: BookingResponse[] = [],
+  holiday = false
 ): ScheduleViewModel => {
   if (!schedule) {
     return {slots: []};
   }
 
   const now = new Date();
+  const day = formatDateForApi(selectedDate);
+  const pastDay = day < formatDateForApi(now);
+  const busy = personal.filter(b => b.status === 'CONFIRMED' || b.status === 'REQUESTED');
   const isToday = isSameDay(selectedDate, now);
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
@@ -64,15 +68,18 @@ export const createScheduleViewModel = (
       const normalizedTime = normalizeTime(slot.time);
       const [hours, minutes] = normalizedTime.split(':').map(Number);
       const slotStartMinutes = hours * 60 + minutes;
-      const isPast = isToday && slotStartMinutes <= nowMinutes;
+      const isPast = pastDay || (isToday && slotStartMinutes <= nowMinutes);
+      const start = day + 'T' + normalizedTime + ':00';
+      const end = day + 'T' + minutesToTime(slotStartMinutes + SLOT_INTERVAL_MINUTES) + ':00';
+      const blocked = holiday || busy.some(b => b.startTime.slice(0, 19) < end && b.endTime.slice(0, 19) > start);
 
       const rooms = slot.rooms.map((room) => {
         const mapped = mapRoom(room);
-        if (isPast) {
+        if (isPast || blocked) {
           return {
             ...mapped,
             isAvailable: false,
-            isPast: true,
+            isPast,
           };
         }
 

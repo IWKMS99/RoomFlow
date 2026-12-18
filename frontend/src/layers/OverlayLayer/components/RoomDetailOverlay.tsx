@@ -18,10 +18,10 @@ import MagneticButton from '../../../components/motion/MagneticButton';
 import {getApiErrorMessage, getApiStatus} from '../../../lib/httpError';
 import {motionTokens} from '../../../lib/motionTokens';
 import {useRoomQuery} from '../../../services/hooks/useRoomQuery';
-import {useHolidaysQuery} from '../../../services/hooks/useHolidaysQuery';
+import {includesRange} from '../../../features/schedule/lib/meeting';
+import {useAuth} from '../../../context/useAuth';
 import SeoMeta from '../../../components/seo/SeoMeta';
 import {absoluteUrl} from '../../../lib/seo';
-import NotFoundPage from '../../../pages/NotFoundPage';
 
 const RoomDetailOverlay = () => {
   const {t, i18n} = useTranslation();
@@ -44,8 +44,12 @@ const RoomDetailOverlay = () => {
 
   const schedule = useScheduleQuery(selectedDate);
   const roomQuery = useRoomQuery(roomId);
-  const holidaysQuery = useHolidaysQuery(selectedDate.getFullYear(), 'RU');
-  const [selectedRange, setSelectedRange] = React.useState<DirectSelectionRange | null>(null);
+  const {isAuthenticated} = useAuth();
+  const [selectedRange, setSelectedRange] = React.useState<DirectSelectionRange | null>(() => {
+    const suggestion = useHubStore.getState().suggestion;
+    return suggestion?.roomId === roomId ? suggestion : null;
+  });
+  const submitting = React.useRef(false);
   const [nowTs, setNowTs] = React.useState(Date.now());
 
   const roomModel = React.useMemo(() => {
@@ -77,8 +81,9 @@ const RoomDetailOverlay = () => {
     };
   }, [roomModel.slots, roomQuery.data]);
   const [imageError, setImageError] = React.useState(false);
-  const holidayDates = React.useMemo(() => new Set((holidaysQuery.data ?? []).map((item) => item.date)), [holidaysQuery.data]);
-  const isHolidaySelected = holidayDates.has(formatDateForApi(selectedDate));
+  const isHolidaySelected = schedule.holiday;
+  const freeTimes = roomModel.slots.filter(slot => slot.rooms[0]?.isAvailable).map(slot => slot.time);
+  const validSelection = selectedRange && selectedRange.roomId === roomId && includesRange(freeTimes, selectedRange);
 
   const updatedSecondsAgo = Math.max(0, Math.floor((nowTs - schedule.dataUpdatedAt) / 1000));
 
@@ -99,13 +104,25 @@ const RoomDetailOverlay = () => {
 
   const createMutation = useCreateBookingMutation(selectedDateKey, roomId ?? '');
 
+  const blocked = !validSelection || createMutation.isPending || isHolidaySelected;
   const handleBook = async () => {
-    if (!selectedRange || !roomId) return;
+    if (!selectedRange || !roomId || submitting.current) return;
+    if (!isAuthenticated) {
+      void navigate({to: '/login', search: {redirect: '/schedule/room/' + roomId}});
+      return;
+    }
+    if (!validSelection || Date.parse(formatLocalDateTime(selectedDate, selectedRange.start)) <= Date.now()) {
+      toast.error(t('meeting.conflict'));
+      setSelectedRange(null);
+      void schedule.refetch();
+      return;
+    }
     if (isHolidaySelected) {
       toast.error(t('booking.disable.holiday'));
       return;
     }
     try {
+      submitting.current = true;
       await createMutation.mutateAsync({
         roomId,
         startTime: formatLocalDateTime(selectedDate, selectedRange.start),
@@ -114,14 +131,19 @@ const RoomDetailOverlay = () => {
       toast.success(t('roomDetail.bookingCreated'));
       setSelectedRange(null);
     } catch (error: unknown) {
-      toast.error(getApiErrorMessage(error, t('roomDetail.bookingError')));
+      if (getApiStatus(error) === 409) {
+        setSelectedRange(null);
+        toast.error(t('meeting.conflict'));
+      } else {
+        toast.error(getApiErrorMessage(error, t('roomDetail.bookingError')));
+      }
+    } finally {
+      submitting.current = false;
     }
   };
 
   if (!roomId) return null;
-  if (roomQuery.isError && [400, 404].includes(getApiStatus(roomQuery.error) ?? 0)) {
-    return <NotFoundPage />;
-  }
+  const missingRoom = roomQuery.isError && [400, 404].includes(getApiStatus(roomQuery.error) ?? 0);
 
   const closeRoomDetail = () => {
     navigate({to: '/schedule'});
@@ -143,7 +165,7 @@ const RoomDetailOverlay = () => {
 
   return (
     <>
-    <SeoMeta title={`${roomTitle} | RoomFlow`} description={roomDescription} url={canonicalUrl} jsonLd={roomJsonLd} />
+    <SeoMeta noindex={missingRoom} title={`${roomTitle} | RoomFlow`} description={roomDescription} url={canonicalUrl} jsonLd={roomJsonLd} />
     <motion.div
       key="room-detail-overlay"
       data-cursor-scope="book"
@@ -199,6 +221,7 @@ const RoomDetailOverlay = () => {
               <div className="absolute left-4 top-4 z-10 sm:left-6 sm:top-6">
                 <MagneticButton
                   onClick={closeRoomDetail}
+                  aria-label={t('common.back')}
                   data-cursor="view"
                   data-cursor-text={t('cursor.back')}
                   className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-background/50 text-foreground shadow-lg backdrop-blur-md transition-colors hover:bg-white/20 sm:h-auto sm:w-auto sm:px-4 sm:py-2"
@@ -259,7 +282,7 @@ const RoomDetailOverlay = () => {
                   {t('common.retry')}
                 </button>
               </div>
-            ) : roomModel.slots.length === 0 ? (
+            ) : missingRoom || roomModel.slots.length === 0 ? (
               <EmptyState title={t('roomDetail.emptyTitle')} description={t('roomDetail.emptyDescription')} icon={User} />
             ) : (
               <motion.div
@@ -270,15 +293,15 @@ const RoomDetailOverlay = () => {
               >
                 {/* Timeline Box */}
                 <motion.div variants={{hidden: {opacity: 0, y: 10}, visible: {opacity: 1, y: 0}}} className="rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6 backdrop-blur-md">
-                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <span className="rounded-full border border-white/15 bg-background/50 px-3 py-1.5 text-xs text-muted-foreground">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="hidden rounded-full border border-white/15 bg-background/50 sm:inline-flex px-3 py-1.5 text-xs text-muted-foreground">
                       {t('roomDetail.updatedAgo', {seconds: updatedSecondsAgo})}
                     </span>
                     <span className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs text-primary">
                       {isDesktop ? t('roomDetail.desktopHint') : t('roomDetail.mobileHint')}
                     </span>
                   </div>
-                  <div className="min-h-0 max-h-[35dvh] overflow-y-auto overflow-x-hidden pr-1 rf-scrollbar sm:max-h-[45dvh] lg:max-h-[50dvh]">
+                  <div className="min-h-0 max-h-[clamp(8rem,calc(100dvh-34rem),18rem)] overflow-y-auto overflow-x-hidden pr-1 rf-scrollbar sm:max-h-[45dvh] lg:max-h-[50dvh]">
                     {isDesktop ? (
                       <ScheduleTimelineDesktop
                         compact
@@ -289,6 +312,7 @@ const RoomDetailOverlay = () => {
                       />
                     ) : (
                       <ScheduleListMobile
+                        key={roomId + selectedDateKey}
                         model={roomModel}
                         selectedRange={selectedRange}
                         onSelectionCommit={(range) => setSelectedRange(range)}
@@ -298,14 +322,17 @@ const RoomDetailOverlay = () => {
                   </div>
                 </motion.div>
 
+                {selectedRange && !validSelection && !createMutation.isPending && (
+                  <p role="alert" className="text-center text-sm text-warning">{t('meeting.conflict')}</p>
+                )}
                 {/* Booking Action Box */}
                 <motion.div variants={{hidden: {opacity: 0, y: 10}, visible: {opacity: 1, y: 0}}}>
-                  <div className="flex flex-col gap-4 rounded-[2rem] border border-white/10 bg-[linear-gradient(145deg,hsl(var(--surface-glass-1)),hsl(var(--surface-glass-2)))] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 shadow-lg backdrop-blur-xl">
-                    <div className="min-w-0">
+                  <div className="flex flex-col gap-2 rounded-[2rem] border border-white/10 bg-[linear-gradient(145deg,hsl(var(--surface-glass-1)),hsl(var(--surface-glass-2)))] p-3 sm:flex-row sm:items-center sm:justify-between sm:p-5 shadow-lg backdrop-blur-xl">
+                    <div className="flex min-w-0 items-center justify-between gap-2 sm:block">
                       <p className="m-0 text-xs font-medium uppercase tracking-wider text-muted-foreground">
                         {t('schedule.legend.selection')}
                       </p>
-                      <p className="rf-tabular m-0 mt-1 text-lg font-bold text-foreground">
+                      <p className="rf-tabular m-0 text-base font-bold sm:mt-1 sm:text-lg text-foreground">
                         {selectedRange ? `${selectedRange.start} — ${selectedRange.end}` : <span className="opacity-50">{t('roomDetail.selectRange')}</span>}
                       </p>
                     </div>
@@ -322,12 +349,12 @@ const RoomDetailOverlay = () => {
                       </button>
                       <MagneticButton
                         onClick={() => void handleBook()}
-                        data-cursor={!selectedRange || createMutation.isPending || isHolidaySelected ? 'locked' : 'book'}
-                        data-cursor-text={!selectedRange || createMutation.isPending || isHolidaySelected ? undefined : t('cursor.book')}
-                        disabled={!selectedRange || createMutation.isPending || isHolidaySelected}
-                        className="w-1/2 rounded-2xl border border-primary/50 bg-primary/80 px-6 py-3 text-sm font-bold text-primary-foreground shadow-[0_0_20px_hsl(var(--primary)/0.4)] transition-all hover:bg-primary hover:shadow-[0_0_30px_hsl(var(--primary)/0.6)] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none sm:w-auto"
+                        data-cursor={blocked ? 'locked' : 'book'}
+                        data-cursor-text={blocked ? undefined : t('cursor.book')}
+                        disabled={blocked}
+                        className="w-1/2 rounded-2xl border border-primary/50 bg-primary/80 px-1 py-3 text-sm sm:px-6 font-bold text-primary-foreground shadow-[0_0_20px_hsl(var(--primary)/0.4)] transition-all hover:bg-primary hover:shadow-[0_0_30px_hsl(var(--primary)/0.6)] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none sm:w-auto"
                       >
-                        {createMutation.isPending ? t('roomDetail.bookingPending') : t('roomDetail.book')}
+                        {createMutation.isPending ? t('roomDetail.bookingPending') : t(isAuthenticated ? 'roomDetail.book' : 'nav.login')}
                       </MagneticButton>
                     </div>
                   </div>
